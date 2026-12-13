@@ -106,7 +106,22 @@ export interface RawPin {
   creator: string;
 }
 
-export type SupermarketKey = 'tesco' | 'sainsburys' | 'ocado' | 'asda' | 'aldi' | 'lidl';
+export const BUILT_IN_SUPERMARKETS = ['tesco', 'sainsburys', 'ocado', 'asda', 'aldi', 'lidl'] as const;
+export type BuiltInSupermarketKey = (typeof BUILT_IN_SUPERMARKETS)[number];
+export type SupermarketKey = BuiltInSupermarketKey | (string & {});
+
+export const CUSTOM_STORE_COLOR_KEYS = ['forest', 'plum', 'teal', 'terracotta', 'navy', 'ochre'] as const;
+export type CustomStoreColorKey = (typeof CUSTOM_STORE_COLOR_KEYS)[number];
+
+export const CustomStoreSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().trim().min(1).max(40),
+  searchUrlTemplate: z.string().trim().max(300).optional().default(''),
+  websiteUrl: z.string().trim().max(300).optional().default(''),
+  colorKey: z.enum(CUSTOM_STORE_COLOR_KEYS).catch('forest'),
+});
+
+export type CustomStore = z.infer<typeof CustomStoreSchema>;
 
 export interface ConsolidatedItem {
   key: string;

@@ -26,8 +26,16 @@ import { RecipePlanModal } from './RecipePlanModal';
 import { consolidateBasket } from '@/lib/consolidate';
 import { FOOD_TABS } from '@/lib/foodTags';
 import type { PlannerUserState } from '@/lib/storage';
-import { STORES } from '@/lib/stores';
-import { RECIPE_CATEGORIES, type Board, type RawPin, type Recipe, type SupermarketKey } from '@/lib/types';
+import { resolveStore } from '@/lib/stores';
+import { unlockTimerAudio } from '@/lib/timerAudio';
+import {
+  RECIPE_CATEGORIES,
+  type Board,
+  type CustomStore,
+  type RawPin,
+  type Recipe,
+  type SupermarketKey,
+} from '@/lib/types';
 
 interface RuntimeStatus {
   geminiConfigured: boolean;
@@ -46,6 +54,7 @@ interface MealPlannerAppProps {
 const LS_SELECTED = 'p2p_v2_selected';
 const LS_PANTRY_CHECKED = 'p2p_v2_pantry_checked';
 const LS_STORE = 'p2p_v2_store';
+const LS_CUSTOM_STORES = 'p2p_v2_custom_stores';
 const LS_LOCAL_RECIPES = 'p2p_v2_imported_recipes';
 const LS_LOCAL_BOARDS = 'p2p_v2_imported_boards';
 const LS_MADE_IT = 'p2p_v2_made_it';
@@ -64,6 +73,7 @@ export function MealPlannerApp({
     initialUserState.servingsOverride || {},
   );
   const [currentStore, setCurrentStore] = useState<SupermarketKey>(initialUserState.currentStore || 'tesco');
+  const [customStores, setCustomStores] = useState<CustomStore[]>(initialUserState.customStores || []);
   const [hidePantry, setHidePantry] = useState(Boolean(initialUserState.hidePantry));
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(
     () => new Set(initialUserState.checkedKeys || []),
@@ -129,6 +139,9 @@ export function MealPlannerApp({
 
         const savedStore = localStorage.getItem(LS_STORE) as SupermarketKey | null;
         if (savedStore) setCurrentStore(savedStore);
+
+        const savedCustomStores = JSON.parse(localStorage.getItem(LS_CUSTOM_STORES) || 'null');
+        if (Array.isArray(savedCustomStores)) setCustomStores(savedCustomStores);
       }
 
       const cachedLocalRecipes = JSON.parse(localStorage.getItem(LS_LOCAL_RECIPES) || '[]') as Recipe[];
@@ -300,8 +313,45 @@ export function MealPlannerApp({
     localStorage.setItem(LS_STORE, store);
   }, []);
 
+  const handleAddCustomStore = useCallback(
+    (store: CustomStore) => {
+      setCustomStores((prev) => {
+        const next = [...prev.filter((s) => s.id !== store.id), store];
+        localStorage.setItem(LS_CUSTOM_STORES, JSON.stringify(next));
+        return next;
+      });
+      setCurrentStore(store.id);
+      localStorage.setItem(LS_STORE, store.id);
+      notify(`Added ${store.name} to your shops`);
+    },
+    [notify],
+  );
+
+  const handleDeleteCustomStore = useCallback(
+    (id: string) => {
+      let removedName = '';
+      setCustomStores((prev) => {
+        const target = prev.find((s) => s.id === id);
+        if (target) removedName = target.name;
+        const next = prev.filter((s) => s.id !== id);
+        localStorage.setItem(LS_CUSTOM_STORES, JSON.stringify(next));
+        return next;
+      });
+      setCurrentStore((prev) => {
+        if (prev === id) {
+          localStorage.setItem(LS_STORE, 'tesco');
+          return 'tesco';
+        }
+        return prev;
+      });
+      if (removedName) notify(`Removed ${removedName}`);
+    },
+    [notify],
+  );
+
   const handleStartTimer = useCallback(
     (label: string, recipeTitle: string, minutes: number) => {
+      unlockTimerAudio();
       const totalSeconds = Math.max(10, Math.round(minutes * 60));
       setTimers((prev) => [
         ...prev,
@@ -311,8 +361,10 @@ export function MealPlannerApp({
           recipeTitle,
           totalSeconds,
           remainingSeconds: totalSeconds,
+          endsAt: Date.now() + totalSeconds * 1000,
           running: true,
           finished: false,
+          alarmSilenced: false,
         },
       ]);
       notify(`Started ${minutes}m timer: ${label}`);
@@ -579,12 +631,13 @@ export function MealPlannerApp({
           madeItIds: Array.from(madeItIds),
           checkedKeys: Array.from(checkedKeys),
           currentStore,
+          customStores,
           hidePantry,
         }),
       }).catch(() => {});
     }, 350);
     return () => clearTimeout(timer);
-  }, [selectedIds, servingsOverride, madeItIds, checkedKeys, currentStore, hidePantry]);
+  }, [selectedIds, servingsOverride, madeItIds, checkedKeys, currentStore, customStores, hidePantry]);
 
   const handleForceExtractSkipped = useCallback(
     async (skippedRecipe: Recipe) => {
@@ -707,6 +760,11 @@ export function MealPlannerApp({
     return boards.find((b) => b.id === activeBoardId)?.name || 'Selected Board';
   }, [activeBoardId, boards]);
 
+  const activeStoreConfig = useMemo(
+    () => resolveStore(currentStore, customStores),
+    [currentStore, customStores],
+  );
+
   const activeRecipe = useMemo(
     () => recipes.find((r) => r.id === activeRecipeId) || null,
     [recipes, activeRecipeId],
@@ -781,16 +839,16 @@ export function MealPlannerApp({
   return (
     <div className="min-h-screen flex flex-col">
       {/* Slim Sticky Editorial Header */}
-      <header className="no-print sticky top-0 z-40 border-b border-[#E8E1D7] bg-[#FAF7F2]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-15 sm:h-16 max-w-[1380px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+      <header className="no-print sticky top-0 z-40 border-b border-[#E8E1D7] bg-[#FAF7F2]/94 backdrop-blur-md">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-[1380px] items-center justify-between gap-2 px-3.5 sm:px-6 lg:px-8">
           {/* Brand + Desktop Board Switcher */}
-          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-            <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/logo.png"
                 alt="Pin2Plate logo"
-                className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 object-contain"
+                className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 object-contain"
               />
               <div className="leading-none">
                 <div className="flex items-center gap-1.5">
@@ -905,10 +963,11 @@ export function MealPlannerApp({
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#D93B22] px-3 sm:px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-[#B82D17] active:scale-[0.98]"
+              className="inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-xl bg-[#D93B22] px-2.5 sm:px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-[#B82D17] active:scale-[0.98]"
             >
               <Plus className="h-4 w-4 shrink-0" />
-              <span>Add Recipes</span>
+              <span className="sm:hidden">Add</span>
+              <span className="hidden sm:inline">Add Recipes</span>
             </button>
 
             <button
@@ -924,11 +983,11 @@ export function MealPlannerApp({
         </div>
 
         {/* Mobile Board Switcher Sub-Row (zero overlap on 360px-767px phones) */}
-        <div className="md:hidden border-t border-[#EFE8DF] px-4 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar bg-[#FCFBF8]/90">
+        <div className="md:hidden border-t border-[#EFE8DF] px-3.5 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-[#FCFBF8]/90">
           <button
             type="button"
             onClick={() => setActiveBoardId('all')}
-            className={`whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold ${
+            className={`whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-bold ${
               activeBoardId === 'all'
                 ? 'bg-[#2D6A4F] text-white'
                 : 'bg-white border border-[#E8E1D7] text-[#575049]'
@@ -941,7 +1000,7 @@ export function MealPlannerApp({
               key={board.id}
               type="button"
               onClick={() => setActiveBoardId(board.id)}
-              className={`whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold ${
+              className={`whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold ${
                 activeBoardId === board.id
                   ? 'bg-[#2D6A4F] text-white font-bold'
                   : 'bg-white border border-[#E8E1D7] text-[#575049]'
@@ -954,17 +1013,17 @@ export function MealPlannerApp({
       </header>
 
       {/* Compact Editorial Intro + Controls Strip */}
-      <main className="mx-auto grid w-full max-w-[1380px] flex-1 grid-cols-1 items-start gap-7 px-4 pt-6 pb-24 sm:px-6 lg:grid-cols-12 lg:px-8 lg:pb-8">
+      <main className="mx-auto grid w-full max-w-[1380px] flex-1 grid-cols-1 items-start gap-5 sm:gap-7 px-3.5 pt-4 pb-28 sm:px-6 sm:pt-6 lg:grid-cols-12 lg:px-8 lg:pb-8">
         {/* LEFT COLUMN: Catalog (8 cols) */}
-        <section className="no-print lg:col-span-8 space-y-5">
+        <section className="no-print lg:col-span-8 space-y-4 sm:space-y-5">
           {/* Compact Top Heading + Quick Pick */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
             <div>
-              <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-[#1C1917]">
+              <h1 className="font-serif text-xl sm:text-3xl font-semibold tracking-tight text-[#1C1917]">
                 What&apos;s for dinner this week?
               </h1>
-              <p className="mt-1 text-sm text-[#6B645C]">
-                Tap dishes to build your shopping list, tick off ones you&apos;ve made, or open any recipe to cook.
+              <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-[#6B645C]">
+                Tap dishes to build your shopping list, or open any recipe to cook.
               </p>
             </div>
 
@@ -972,7 +1031,7 @@ export function MealPlannerApp({
               <button
                 type="button"
                 onClick={handlePickFive}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1917] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-[#332E2A] active:scale-[0.98]"
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1C1917] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-[#332E2A] active:scale-[0.98]"
               >
                 <Dices className="h-4 w-4 text-[#F97316]" />
                 {toTryCount >= 5 ? 'Pick 5 New Meals' : 'Pick 5 for Me'}
@@ -990,16 +1049,16 @@ export function MealPlannerApp({
           </div>
 
           {/* Search & Clean Filter Bar */}
-          <div className="rounded-2xl border border-[#E8E1D7] bg-white p-3.5 shadow-xs space-y-3">
-            <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="rounded-2xl border border-[#E8E1D7] bg-white p-3 sm:p-3.5 shadow-xs space-y-2.5 sm:space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2 sm:gap-2.5">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A89E91]" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search dishes, ingredients (salmon, tofu, garlic), or creators..."
-                  className="w-full rounded-xl border border-[#EFE8DF] bg-[#FCFBF8] py-2.5 pl-10 pr-9 text-sm text-[#1C1917] placeholder:text-[#A89E91] focus:border-[#D93B22] focus:bg-white focus:outline-none"
+                  placeholder="Search dishes, ingredients, or creators..."
+                  className="w-full rounded-xl border border-[#EFE8DF] bg-[#FCFBF8] py-2.5 pl-10 pr-9 text-base sm:text-sm text-[#1C1917] placeholder:text-[#A89E91] focus:border-[#D93B22] focus:bg-white focus:outline-none"
                 />
                 {searchQuery && (
                   <button
@@ -1013,12 +1072,12 @@ export function MealPlannerApp({
                 )}
               </div>
 
-              {/* Quick Filter Chips: To Try / Made It / Videos / Under 25m */}
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {/* Quick Filter Chips: Single scrollable row on phone, wrapped cleanly on desktop */}
+              <div className="no-scrollbar flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto shrink-0">
                 <button
                   type="button"
                   onClick={() => setCookedFilter((v) => (v === 'to_try' ? 'all' : 'to_try'))}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                  className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
                     cookedFilter === 'to_try'
                       ? 'border-[#D93B22] bg-[#D93B22] text-white'
                       : 'border-[#EFE8DF] bg-[#FCFBF8] text-[#575049] hover:border-[#D4C7B7]'
@@ -1029,7 +1088,7 @@ export function MealPlannerApp({
                 <button
                   type="button"
                   onClick={() => setCookedFilter((v) => (v === 'made' ? 'all' : 'made'))}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                  className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
                     cookedFilter === 'made'
                       ? 'border-[#2D6A4F] bg-[#2D6A4F] text-white'
                       : 'border-[#EFE8DF] bg-[#FCFBF8] text-[#575049] hover:border-[#D4C7B7]'
@@ -1041,7 +1100,7 @@ export function MealPlannerApp({
                 <button
                   type="button"
                   onClick={() => setMediaFilter((v) => (v === 'video' ? 'all' : 'video'))}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                  className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
                     mediaFilter === 'video'
                       ? 'border-[#1C1917] bg-[#1C1917] text-white'
                       : 'border-[#EFE8DF] bg-[#FCFBF8] text-[#575049] hover:border-[#D4C7B7]'
@@ -1053,7 +1112,7 @@ export function MealPlannerApp({
                 <button
                   type="button"
                   onClick={() => setMediaFilter((v) => (v === 'quick' ? 'all' : 'quick'))}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                  className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
                     mediaFilter === 'quick'
                       ? 'border-[#1C1917] bg-[#1C1917] text-white'
                       : 'border-[#EFE8DF] bg-[#FCFBF8] text-[#575049] hover:border-[#D4C7B7]'
@@ -1229,10 +1288,13 @@ export function MealPlannerApp({
             selectedIds={selectedIds}
             servingsOverride={servingsOverride}
             currentStore={currentStore}
+            customStores={customStores}
             hidePantry={hidePantry}
             checkedKeys={checkedKeys}
             extensionReady={extensionReady}
             onSelectStore={handleSelectStore}
+            onAddCustomStore={handleAddCustomStore}
+            onDeleteCustomStore={handleDeleteCustomStore}
             onToggleHidePantry={setHidePantry}
             onToggleItemChecked={handleToggleItemChecked}
             onRemoveRecipe={toggleSelectRecipe}
@@ -1244,72 +1306,97 @@ export function MealPlannerApp({
 
       {/* Mobile Floating Sticky Basket Bar */}
       {selectedIds.length > 0 && !mobileBasketOpen && !activeRecipe && !importOpen && (
-        <div className="no-print fixed inset-x-4 bottom-4 z-40 lg:hidden">
+        <div className="no-print fixed inset-x-3.5 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileBasketOpen(true)}
-            className="flex w-full items-center justify-between rounded-2xl bg-[#1C1917] px-4 py-3.5 text-white shadow-2xl"
+            className="flex w-full items-center justify-between gap-2 rounded-2xl bg-[#1C1917] px-4 py-3 text-white shadow-2xl active:scale-[0.99] transition-transform"
           >
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#D93B22]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#D93B22]">
                 <ShoppingBasket className="h-4 w-4 text-white" />
               </div>
-              <div className="text-left">
-                <p className="text-xs font-bold leading-tight">
+              <div className="text-left min-w-0">
+                <p className="text-xs font-bold leading-tight truncate">
                   Shopping List ({selectedIds.length} meal{selectedIds.length === 1 ? '' : 's'})
                 </p>
-                <p className="text-[11px] text-white/70 tabular-nums">
-                  {printBasket.totalIngredients} items · {(STORES[currentStore] || STORES.tesco).name}
+                <p className="text-[11px] text-white/70 tabular-nums truncate">
+                  {printBasket.totalIngredients} items · {activeStoreConfig.name}
                 </p>
               </div>
             </div>
-            <span className="rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold">
+            <span className="shrink-0 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold">
               Open
             </span>
           </button>
         </div>
       )}
 
-      {/* Mobile Basket Slide-Up Sheet */}
+      {/* Mobile Basket Slide-Up Sheet (Single Clean Scroll — Zero Nested Scroll Traps!) */}
       {mobileBasketOpen && (
         <div
           className="no-print fixed inset-0 z-50 flex items-end bg-[#1C1917]/60 backdrop-blur-sm lg:hidden"
           onClick={() => setMobileBasketOpen(false)}
         >
           <div
-            className="max-h-[88vh] w-full overflow-y-auto rounded-t-3xl bg-[#FAF7F2] p-4"
+            className="flex h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-3 flex items-center justify-between px-1">
-              <span className="font-serif text-lg font-semibold text-[#1C1917]">
-                Your Shopping Basket
-              </span>
+            {/* Grab handle */}
+            <div className="flex justify-center pt-2.5 pb-1 bg-[#FCFBF8] shrink-0">
+              <span className="h-1 w-10 rounded-full bg-[#DED5C8]" />
+            </div>
+
+            {/* Sticky Sheet Header */}
+            <div className="shrink-0 flex items-center justify-between border-b border-[#EFE8DF] bg-[#FCFBF8] px-4 pb-3 pt-1">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#D93B22]/10 text-[#D93B22]">
+                  <ShoppingBasket className="h-4 w-4" />
+                </div>
+                <div>
+                  <span className="font-serif text-lg font-semibold text-[#1C1917] leading-tight block">
+                    Shopping List
+                  </span>
+                  <span className="text-[11px] text-[#6B645C]">
+                    {selectedIds.length} meal{selectedIds.length === 1 ? '' : 's'} · {activeStoreConfig.name}
+                  </span>
+                </div>
+              </div>
               <button
                 type="button"
+                aria-label="Close shopping list"
                 onClick={() => setMobileBasketOpen(false)}
-                className="rounded-xl bg-white p-1.5 text-[#6B645C] border border-[#E8E1D7]"
+                className="rounded-xl bg-white p-2 text-[#6B645C] border border-[#E8E1D7]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <BasketPanel
-              recipes={recipes}
-              selectedIds={selectedIds}
-              servingsOverride={servingsOverride}
-              currentStore={currentStore}
-              hidePantry={hidePantry}
-              checkedKeys={checkedKeys}
-              extensionReady={extensionReady}
-              onSelectStore={handleSelectStore}
-              onToggleHidePantry={setHidePantry}
-              onToggleItemChecked={handleToggleItemChecked}
-              onRemoveRecipe={toggleSelectRecipe}
-              onOpenPlan={(r) => {
-                setMobileBasketOpen(false);
-                setActiveRecipeId(r.id);
-              }}
-              onNotify={notify}
-            />
+
+            {/* Single Vertical Scroll Area */}
+            <div className="thin-scroll flex-1 overflow-y-auto">
+              <BasketPanel
+                recipes={recipes}
+                selectedIds={selectedIds}
+                servingsOverride={servingsOverride}
+                currentStore={currentStore}
+                customStores={customStores}
+                hidePantry={hidePantry}
+                checkedKeys={checkedKeys}
+                extensionReady={extensionReady}
+                inMobileSheet
+                onSelectStore={handleSelectStore}
+                onAddCustomStore={handleAddCustomStore}
+                onDeleteCustomStore={handleDeleteCustomStore}
+                onToggleHidePantry={setHidePantry}
+                onToggleItemChecked={handleToggleItemChecked}
+                onRemoveRecipe={toggleSelectRecipe}
+                onOpenPlan={(r) => {
+                  setMobileBasketOpen(false);
+                  setActiveRecipeId(r.id);
+                }}
+                onNotify={notify}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -1415,7 +1502,7 @@ export function MealPlannerApp({
             <div>
               <h1 className="font-serif text-2xl font-bold">Pin2Plate — Weekly Shopping List</h1>
               <p className="text-xs text-[#555555] mt-0.5">
-                Store: <strong>{(STORES[currentStore] || STORES.tesco).name}</strong> ·{' '}
+                Store: <strong>{activeStoreConfig.name}</strong> ·{' '}
                 {selectedRecipesForPrint.length} meal{selectedRecipesForPrint.length === 1 ? '' : 's'} ·{' '}
                 {hidePantry ? 'Pantry staples hidden' : 'Including pantry staples'}
               </p>
@@ -1470,11 +1557,11 @@ export function MealPlannerApp({
         </div>
       </section>
 
-      {/* Toast Notification */}
+      {/* Toast Notification (Top banner on phones so it never blocks the bottom basket bar!) */}
       {toast && (
-        <div className="no-print fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl bg-[#1C1917] px-4 py-3 text-xs font-semibold text-white shadow-xl">
-          <ChefHat className="h-4 w-4 text-[#F97316]" />
-          <span>{toast}</span>
+        <div className="no-print fixed top-[max(4.25rem,calc(env(safe-area-inset-top)+3.75rem))] inset-x-4 sm:inset-x-auto sm:top-auto sm:bottom-5 sm:right-5 z-[65] flex items-center gap-2 rounded-2xl bg-[#1C1917] px-4 py-3 text-xs font-semibold text-white shadow-xl">
+          <ChefHat className="h-4 w-4 shrink-0 text-[#F97316]" />
+          <span className="truncate">{toast}</span>
         </div>
       )}
     </div>

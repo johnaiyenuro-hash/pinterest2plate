@@ -4,6 +4,7 @@ import { FOOD_TABS } from '../foodTags';
 import { decryptToken, encryptToken } from '../pinterestOAuth';
 import { mapPinterestV5Pin, parseImportTarget } from '../pinterestResolver';
 import { SEED_RECIPES } from '../seedRecipes';
+import { buildCustomSearchUrl, buildCustomStoreConfig, normalizeStoreUrlInput, resolveStore } from '../stores';
 
 describe('consolidateBasket', () => {
   it('sums compatible mass, count, and spoon units cleanly across recipes', () => {
@@ -104,5 +105,46 @@ describe('FOOD_TABS ingredient categorization', () => {
     expect(SEED_RECIPES.filter(byId('pasta').matches).some((r) => r.id === 'marry_me_chicken_soup')).toBe(true);
     expect(SEED_RECIPES.filter(byId('rice').matches).some((r) => r.id === 'jollof_chicken')).toBe(true);
     expect(SEED_RECIPES.filter(byId('veggie').matches).some((r) => r.id === 'gochujang_tofu')).toBe(true);
+  });
+});
+
+describe('custom stores', () => {
+  it('normalizes URLs safely and blocks javascript: schemes', () => {
+    expect(normalizeStoreUrlInput('waitrose.com')).toBe('https://waitrose.com');
+    expect(normalizeStoreUrlInput('https://shop.example.com/search?q={query}')).toBe(
+      'https://shop.example.com/search?q={query}',
+    );
+    expect(normalizeStoreUrlInput('javascript:alert(1)')).toBe('');
+  });
+
+  it('builds direct template links, site-scoped links, and in-store-only custom shops', () => {
+    expect(buildCustomSearchUrl('https://www.waitrose.com/ecom/shop/search?searchTerm={query}', 'olive oil')).toBe(
+      'https://www.waitrose.com/ecom/shop/search?searchTerm=olive%20oil',
+    );
+    expect(buildCustomSearchUrl('groceries.morrisons.com', 'garlic')).toBe(
+      'https://www.google.com/search?q=site%3Agroceries.morrisons.com%20garlic',
+    );
+
+    const localMarket = buildCustomStoreConfig({
+      id: 'custom_local_market',
+      name: 'Local Market',
+      searchUrlTemplate: '',
+      websiteUrl: '',
+      colorKey: 'plum',
+    });
+    expect(localMarket.hasSearchUrl).toBe(false);
+    expect(localMarket.getSearchUrl('garlic')).toBe('');
+
+    const resolved = resolveStore('custom_local_market', [
+      {
+        id: 'custom_local_market',
+        name: 'Local Market',
+        searchUrlTemplate: '',
+        websiteUrl: '',
+        colorKey: 'plum',
+      },
+    ]);
+    expect(resolved.name).toBe('Local Market');
+    expect(resolveStore('missing_id', []).key).toBe('tesco');
   });
 });

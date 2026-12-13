@@ -71,35 +71,40 @@ export function ImportModal({
       role="dialog"
       aria-modal="true"
       aria-label="Add Recipes from Pinterest"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1C1917]/60 p-0 sm:p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-[#E8E1D7] bg-white shadow-2xl"
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[#E8E1D7] bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Mobile grab handle */}
+        <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden bg-[#FCFBF8]">
+          <span className="h-1 w-10 rounded-full bg-[#DED5C8]" />
+        </div>
+
         {/* Header */}
-        <div className="flex items-start justify-between border-b border-[#EFE8DF] bg-[#FCFBF8] px-6 py-5">
+        <div className="flex items-start justify-between border-b border-[#EFE8DF] bg-[#FCFBF8] px-5 sm:px-6 py-4 sm:py-5">
           <div>
-            <h2 className="font-serif text-xl font-semibold text-[#1C1917]">
+            <h2 className="font-serif text-lg sm:text-xl font-semibold text-[#1C1917]">
               Add Recipes from Pinterest
             </h2>
             <p className="mt-1 text-xs text-[#6B645C]">
-              Pull a fresh mix of recipes from your Pinterest board—we&apos;ll read the photos &amp; videos into step-by-step plans.
+              Paste a recipe or pin link, or grab a full board with our desktop Chrome extension.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-xl p-1.5 text-[#8A8177] hover:bg-[#FAF7F2] hover:text-[#1C1917]"
+            className="shrink-0 rounded-xl p-2 text-[#8A8177] hover:bg-[#FAF7F2] hover:text-[#1C1917]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="thin-scroll flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="thin-scroll flex-1 overflow-y-auto px-5 sm:px-6 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-5">
           {!status.geminiConfigured && (
             <div className="flex items-start gap-3 rounded-2xl border border-amber-300/70 bg-amber-50 p-3.5 text-xs text-amber-950">
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
@@ -109,8 +114,8 @@ export function ImportModal({
             </div>
           )}
 
-          {/* Primary Flow: Chrome Extension Auto-Scroller */}
-          <div className="rounded-2xl border border-[#E8E1D7] bg-[#FAF7F2] p-5 space-y-4">
+          {/* Primary Desktop Flow: Chrome Extension Auto-Scroller (ordered second on phones so Paste Link is right at the top!) */}
+          <div className="order-2 sm:order-1 rounded-2xl border border-[#E8E1D7] bg-[#FAF7F2] p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#D93B22] text-white">
@@ -215,19 +220,19 @@ export function ImportModal({
             )}
           </div>
 
-          {/* Secondary Simple Single-Link Input (Handy on Phone or for Recipe Blogs) */}
-          <div className="space-y-2 border-t border-[#EFE8DF] pt-4">
+          {/* Single-Link Input (First on Phone, Secondary on Desktop) */}
+          <div className="order-1 sm:order-2 space-y-2 sm:border-t sm:border-[#EFE8DF] sm:pt-4">
             <label className="flex items-center gap-1.5 text-xs font-bold text-[#443E38]">
               <Link2 className="h-3.5 w-3.5 text-[#8A8177]" />
-              Or paste a single recipe or pin link
+              Paste a recipe or Pinterest pin link
             </label>
             <div className="flex gap-2">
               <input
                 type="url"
                 value={singleUrl}
                 onChange={(e) => setSingleUrl(e.target.value)}
-                placeholder="https://www.pinterest.com/pin/... or any recipe website"
-                className="flex-1 rounded-xl border border-[#DED5C8] bg-[#FCFBF8] px-3.5 py-2.5 text-xs text-[#1C1917] placeholder:text-[#A89E91] focus:border-[#D93B22] focus:bg-white focus:outline-none"
+                placeholder="https://www.pinterest.com/pin/... or recipe URL"
+                className="min-w-0 flex-1 rounded-xl border border-[#DED5C8] bg-[#FCFBF8] px-3.5 py-2.5 text-base sm:text-xs text-[#1C1917] placeholder:text-[#A89E91] focus:border-[#D93B22] focus:bg-white focus:outline-none"
               />
               {isRunning ? (
                 <button
@@ -254,7 +259,7 @@ export function ImportModal({
 
           {/* Live Progress List */}
           {progressItems.length > 0 && (
-            <div className="space-y-2.5 border-t border-[#EFE8DF] pt-4">
+            <div className="order-3 space-y-2.5 border-t border-[#EFE8DF] pt-4">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-[#1C1917]">
                   Reading Recipes ({doneCount} of {progressItems.length})

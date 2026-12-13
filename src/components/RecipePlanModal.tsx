@@ -19,9 +19,11 @@ import {
   Save,
   Timer,
   Users,
+  Volume2,
   X,
 } from 'lucide-react';
 import { formatScaledIngredientQty } from '@/lib/consolidate';
+import { playTimerChimeOnce, unlockTimerAudio } from '@/lib/timerAudio';
 import type { CookingStep, Recipe } from '@/lib/types';
 
 interface RecipePlanModalProps {
@@ -181,34 +183,42 @@ export function RecipePlanModal({
     const progressPct = ((cookStepIdx + 1) / recipe.steps.length) * 100;
 
     return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-[#1C1917] text-[#FAF7F2]">
+      <div className="fixed inset-0 h-[100dvh] z-50 flex flex-col bg-[#1C1917] text-[#FAF7F2]">
         {/* Top Bar */}
-        <div className="flex items-center justify-between border-b border-white/10 px-5 sm:px-6 py-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 sm:px-6 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:py-4">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <ChefHat className="h-5 w-5 text-[#F97316] shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wider text-white/60">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-white/60">
                 Step {cookStepIdx + 1} of {recipe.steps.length}
               </p>
-              <h2 className="truncate font-serif text-lg font-semibold">{recipe.title}</h2>
+              <h2 className="truncate font-serif text-base sm:text-lg font-semibold">{recipe.title}</h2>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => handleStartCustomTimer(stepMins || 5, step.title)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 sm:px-3 py-2 text-xs font-semibold hover:bg-white/20"
             >
               <Timer className="h-3.5 w-3.5 text-[#F97316]" />
-              <span>{stepMins ? `${stepMins}m Timer` : '5m Timer'}</span>
+              <span>{stepMins ? `${stepMins}m` : '5m'}</span>
+              <span className="hidden sm:inline">Timer</span>
             </button>
             <button
               type="button"
               onClick={() => setShowIngredientsPeek((v) => !v)}
-              className="rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20"
+              className={`rounded-xl border px-2.5 sm:px-3 py-2 text-xs font-semibold transition-colors ${
+                showIngredientsPeek
+                  ? 'border-[#F97316] bg-[#F97316] text-white'
+                  : 'border-white/15 bg-white/10 hover:bg-white/20'
+              }`}
             >
-              {showIngredientsPeek ? 'Hide Ingredients' : `Ingredients (${recipe.ingredients.length})`}
+              <span className="sm:hidden">Ing ({recipe.ingredients.length})</span>
+              <span className="hidden sm:inline">
+                {showIngredientsPeek ? 'Hide Ingredients' : `Ingredients (${recipe.ingredients.length})`}
+              </span>
             </button>
             <button
               type="button"
@@ -222,7 +232,7 @@ export function RecipePlanModal({
         </div>
 
         {/* Progress Bar */}
-        <div className="h-1 w-full bg-white/10">
+        <div className="h-1 w-full bg-white/10 shrink-0">
           <div
             className="h-full bg-[#D93B22] transition-all duration-300"
             style={{ width: `${progressPct}%` }}
@@ -230,9 +240,9 @@ export function RecipePlanModal({
         </div>
 
         {/* Main Step Area */}
-        <div className="relative flex flex-1 overflow-hidden">
-          <div className="flex flex-1 flex-col items-center justify-center p-6 sm:p-12 overflow-y-auto">
-            <div className="max-w-2xl w-full space-y-6">
+        <div className="relative flex flex-1 min-h-0 overflow-hidden">
+          <div className="flex flex-1 flex-col items-center justify-center p-5 sm:p-12 overflow-y-auto">
+            <div className="max-w-2xl w-full space-y-5 sm:space-y-6">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#D93B22] px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-white">
                   Step {step.stepNumber}
@@ -251,11 +261,11 @@ export function RecipePlanModal({
                 )}
               </div>
 
-              <h3 className="font-serif text-3xl sm:text-4xl font-semibold leading-tight text-white">
+              <h3 className="font-serif text-2xl sm:text-4xl font-semibold leading-tight text-white">
                 {step.title}
               </h3>
 
-              <p className="text-lg sm:text-xl leading-relaxed text-[#E7E0D6]">
+              <p className="text-base sm:text-xl leading-relaxed text-[#E7E0D6]">
                 {step.instruction}
               </p>
 
@@ -282,10 +292,19 @@ export function RecipePlanModal({
           </div>
 
           {showIngredientsPeek && (
-            <aside className="w-80 shrink-0 border-l border-white/10 bg-[#25211E] p-5 overflow-y-auto">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-white/60 mb-3">
-                Ingredients ({servings} servings)
-              </h4>
+            <aside className="absolute inset-0 z-20 md:static md:w-80 md:shrink-0 md:border-l border-white/10 bg-[#25211E] p-5 overflow-y-auto">
+              <div className="flex items-center justify-between mb-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-white/60">
+                  Ingredients ({servings} servings)
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setShowIngredientsPeek(false)}
+                  className="md:hidden rounded-lg bg-white/10 px-2.5 py-1 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  Back to Step
+                </button>
+              </div>
               <ul className="space-y-2.5 text-sm">
                 {recipe.ingredients.map((ing, idx) => (
                   <li key={idx} className="flex items-baseline justify-between gap-3 border-b border-white/5 pb-2">
@@ -301,15 +320,16 @@ export function RecipePlanModal({
         </div>
 
         {/* Bottom Controls */}
-        <div className="flex items-center justify-between border-t border-white/10 px-6 py-4">
+        <div className="shrink-0 flex items-center justify-between gap-3 border-t border-white/10 px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-4">
           <button
             type="button"
             disabled={cookStepIdx === 0}
             onClick={() => setCookStepIdx((i) => Math.max(0, i - 1))}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-5 py-3 text-sm font-semibold hover:bg-white/20 disabled:opacity-30"
+            className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl border border-white/15 bg-white/10 px-4 sm:px-5 py-3 text-sm font-semibold hover:bg-white/20 disabled:opacity-30"
           >
             <ArrowLeft className="h-4 w-4" />
-            Previous
+            <span className="sm:hidden">Prev</span>
+            <span className="hidden sm:inline">Previous</span>
           </button>
 
           <span className="text-xs text-white/50 hidden sm:inline">
@@ -320,7 +340,7 @@ export function RecipePlanModal({
             <button
               type="button"
               onClick={() => setCookStepIdx((i) => Math.min(recipe.steps.length - 1, i + 1))}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#D93B22] px-6 py-3 text-sm font-bold text-white hover:bg-[#B82D17]"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-[#D93B22] px-5 sm:px-6 py-3 text-sm font-bold text-white hover:bg-[#B82D17]"
             >
               Next Step
               <ArrowRight className="h-4 w-4" />
@@ -332,10 +352,11 @@ export function RecipePlanModal({
                 onMarkMadeIt(recipe.id);
                 setCookMode(false);
               }}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#2D6A4F] px-6 py-3 text-sm font-bold text-white hover:bg-[#23543E]"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-[#2D6A4F] px-5 sm:px-6 py-3 text-sm font-bold text-white hover:bg-[#23543E]"
             >
               <Check className="h-4 w-4" />
-              Finish &amp; Mark as Made
+              <span className="sm:hidden">Mark as Made</span>
+              <span className="hidden sm:inline">Finish &amp; Mark as Made</span>
             </button>
           )}
         </div>
@@ -348,23 +369,23 @@ export function RecipePlanModal({
       role="dialog"
       aria-modal="true"
       aria-label={recipe.title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/60 p-2 sm:p-5 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/60 p-0 sm:p-5 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="flex h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-[#E8E1D7] bg-[#FAF7F2] shadow-2xl"
+        className="flex h-[100dvh] sm:h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-none sm:rounded-3xl border-0 sm:border border-[#E8E1D7] bg-[#FAF7F2] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Compact Non-Bloated Header — Leaves ~80% of Screen for Ingredients & Steps! */}
-        <div className="shrink-0 border-b border-[#E8E1D7] bg-white px-4 py-3.5 sm:px-6 sm:py-4">
-          <div className="flex items-start gap-3.5">
+        {/* Compact Non-Bloated Header — Full-Width Action Bar on Phones! */}
+        <div className="shrink-0 border-b border-[#E8E1D7] bg-white px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:py-4">
+          <div className="flex items-start gap-3">
             {/* Clickable Thumbnail */}
             {recipe.imageUrl && (
               <button
                 type="button"
                 onClick={() => setShowPhotoModal(true)}
                 title="View full photo or video"
-                className="relative h-16 w-16 sm:h-20 sm:w-20 shrink-0 overflow-hidden rounded-2xl bg-[#F1EAE0] border border-[#E8E1D7] group"
+                className="relative h-14 w-14 sm:h-18 sm:w-18 shrink-0 overflow-hidden rounded-2xl bg-[#F1EAE0] border border-[#E8E1D7] group"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -374,7 +395,7 @@ export function RecipePlanModal({
                 />
                 {recipe.sourceType === 'video' && (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
-                    <Play className="h-5 w-5 fill-current" />
+                    <Play className="h-4 w-4 sm:h-5 sm:w-5 fill-current" />
                   </span>
                 )}
               </button>
@@ -388,15 +409,15 @@ export function RecipePlanModal({
                       type="text"
                       value={draftTitle}
                       onChange={(e) => setDraftTitle(e.target.value)}
-                      className="w-full rounded-xl border border-[#D4C7B7] bg-white px-3 py-1.5 font-serif text-lg font-semibold text-[#1C1917] focus:border-[#D93B22] focus:outline-none"
+                      className="w-full rounded-xl border border-[#D4C7B7] bg-white px-3 py-1.5 font-serif text-base sm:text-lg font-semibold text-[#1C1917] focus:border-[#D93B22] focus:outline-none"
                     />
                   ) : (
-                    <h2 className="font-serif text-xl sm:text-2xl font-semibold leading-tight text-[#1C1917] line-clamp-2">
+                    <h2 className="font-serif text-lg sm:text-2xl font-semibold leading-tight text-[#1C1917] line-clamp-2">
                       {recipe.title}
                     </h2>
                   )}
 
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B645C]">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[#6B645C]">
                     <span className="inline-flex items-center gap-1 font-medium">
                       <Clock className="h-3.5 w-3.5 text-[#D93B22]" />
                       {totalMins > 0 ? `${totalMins} mins` : '25 mins'}
@@ -406,7 +427,7 @@ export function RecipePlanModal({
                         </span>
                       )}
                     </span>
-                    <span>{recipe.category}</span>
+                    <span className="truncate">{recipe.category}</span>
                     {recipe.sourcePinUrl && (
                       <a
                         href={recipe.outboundUrl || recipe.sourcePinUrl}
@@ -425,139 +446,159 @@ export function RecipePlanModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close recipe"
-                  className="shrink-0 rounded-xl p-1.5 text-[#8A8177] hover:bg-[#FAF7F2] hover:text-[#1C1917]"
+                  className="shrink-0 rounded-xl p-2 text-[#8A8177] hover:bg-[#FAF7F2] hover:text-[#1C1917]"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
-
-              {/* Compact Action Row + Universal Kitchen Timer */}
-              <div className="mt-3 flex flex-wrap items-center gap-1.5 sm:gap-2">
-                {recipe.steps.length > 0 && !editing && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCookStepIdx(0);
-                      setCookMode(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#D93B22] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-[#B82D17]"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    Start Cooking
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => onToggleSelect(recipe.id)}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                    selected
-                      ? 'border-[#1C1917] bg-[#1C1917] text-white'
-                      : 'border-[#DED5C8] bg-white text-[#1C1917] hover:bg-[#FAF7F2]'
-                  }`}
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  {selected ? 'On Shopping List' : 'Add to List'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onToggleMadeIt(recipe.id)}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                    madeIt
-                      ? 'border-[#2D6A4F] bg-[#2D6A4F] text-white'
-                      : 'border-[#DED5C8] bg-white text-[#443E38] hover:border-[#2D6A4F] hover:text-[#2D6A4F]'
-                  }`}
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  {madeIt ? 'Made It' : 'Mark Made'}
-                </button>
-
-                {/* Universal Timer Button (Available on EVERY Recipe!) */}
-                <button
-                  type="button"
-                  onClick={() => setTimerOpen((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                    timerOpen
-                      ? 'border-[#F97316] bg-[#F97316] text-white'
-                      : 'border-[#DED5C8] bg-white text-[#443E38] hover:border-[#F97316] hover:text-[#D93B22]'
-                  }`}
-                >
-                  <Timer className="h-3.5 w-3.5" />
-                  Timer
-                </button>
-
-                {!editing ? (
-                  <button
-                    type="button"
-                    onClick={() => setEditing(true)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#DED5C8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#575049] hover:bg-[#FAF7F2]"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Edit</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={handleSave}
-                    className="inline-flex items-center gap-1 rounded-xl bg-[#1C1917] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#332E2A]"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {saving ? 'Saving...' : 'Save'}
-                  </button>
-                )}
-
-                {recipe.sourcePinUrl && recipe.sourceType !== 'curated' && (
-                  <button
-                    type="button"
-                    disabled={reExtracting}
-                    onClick={handleReExtractClick}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#DED5C8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#575049] hover:bg-[#FAF7F2] disabled:opacity-50"
-                    title="Re-read this pin to refresh the recipe"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${reExtracting ? 'animate-spin' : ''}`} />
-                    <span className="hidden sm:inline">{reExtracting ? 'Refreshing...' : 'Refresh'}</span>
-                  </button>
-                )}
-              </div>
             </div>
+          </div>
+
+          {/* Full-Width Single-Row Action Bar on Phones (never squished next to thumbnail!) */}
+          <div className="mt-3 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
+            {recipe.steps.length > 0 && !editing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCookStepIdx(0);
+                  setCookMode(true);
+                }}
+                className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl bg-[#D93B22] px-3.5 py-2 sm:py-1.5 text-xs font-bold text-white shadow-sm hover:bg-[#B82D17]"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Start Cooking
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onToggleSelect(recipe.id)}
+              className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border px-3 py-2 sm:py-1.5 text-xs font-bold transition-colors ${
+                selected
+                  ? 'border-[#1C1917] bg-[#1C1917] text-white'
+                  : 'border-[#DED5C8] bg-white text-[#1C1917] hover:bg-[#FAF7F2]'
+              }`}
+            >
+              <Check className="h-3.5 w-3.5" />
+              {selected ? 'On List' : 'Add to List'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleMadeIt(recipe.id)}
+              className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border px-3 py-2 sm:py-1.5 text-xs font-bold transition-colors ${
+                madeIt
+                  ? 'border-[#2D6A4F] bg-[#2D6A4F] text-white'
+                  : 'border-[#DED5C8] bg-white text-[#443E38] hover:border-[#2D6A4F] hover:text-[#2D6A4F]'
+              }`}
+            >
+              <Check className="h-3.5 w-3.5" />
+              {madeIt ? 'Made It' : 'Mark Made'}
+            </button>
+
+            {/* Universal Timer Button (Available on EVERY Recipe!) */}
+            <button
+              type="button"
+              onClick={() => {
+                unlockTimerAudio();
+                setTimerOpen((v) => !v);
+              }}
+              className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border px-3 py-2 sm:py-1.5 text-xs font-bold transition-colors ${
+                timerOpen
+                  ? 'border-[#F97316] bg-[#F97316] text-white'
+                  : 'border-[#DED5C8] bg-white text-[#443E38] hover:border-[#F97316] hover:text-[#D93B22]'
+              }`}
+            >
+              <Timer className="h-3.5 w-3.5" />
+              Timer
+            </button>
+
+            {!editing ? (
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border border-[#DED5C8] bg-white px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-[#575049] hover:bg-[#FAF7F2]"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Edit</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSave}
+                className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl bg-[#1C1917] px-3 py-2 sm:py-1.5 text-xs font-bold text-white hover:bg-[#332E2A]"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {saving ? 'Saving...' : 'Save'}
+              </button>
+            )}
+
+            {recipe.sourcePinUrl && recipe.sourceType !== 'curated' && (
+              <button
+                type="button"
+                disabled={reExtracting}
+                onClick={handleReExtractClick}
+                className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border border-[#DED5C8] bg-white px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-[#575049] hover:bg-[#FAF7F2] disabled:opacity-50"
+                title="Re-read this pin to refresh the recipe"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${reExtracting ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">{reExtracting ? 'Refreshing...' : 'Refresh'}</span>
+              </button>
+            )}
           </div>
 
           {/* Universal Quick Kitchen Timer Strip (toggled on ANY recipe) */}
           {timerOpen && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[#F97316]/30 bg-[#FFF8F3] px-3.5 py-2.5 text-xs">
-              <span className="font-bold text-[#1C1917] inline-flex items-center gap-1.5">
-                <Timer className="h-3.5 w-3.5 text-[#F97316]" />
-                Quick Timer:
-              </span>
-              {[5, 10, 15, 20, 30].map((m) => (
+            <div className="mt-2.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 rounded-2xl border border-[#F97316]/30 bg-[#FFF8F3] px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="shrink-0 font-bold text-[#1C1917] inline-flex items-center gap-1">
+                  <Timer className="h-3.5 w-3.5 text-[#F97316]" />
+                  Quick:
+                </span>
+                {[1, 5, 10, 15, 20, 30].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => handleStartCustomTimer(m, `${m}m · ${recipe.title}`)}
+                    className="shrink-0 rounded-lg border border-[#F97316]/30 bg-white px-2.5 py-1.5 font-bold text-[#C2410C] hover:bg-[#F97316] hover:text-white transition-colors tabular-nums"
+                  >
+                    {m}m
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:ml-auto">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    inputMode="numeric"
+                    value={customMins}
+                    onChange={(e) => setCustomMins(e.target.value)}
+                    className="w-16 rounded-lg border border-[#DED5C8] bg-white px-2 py-1 text-center text-base sm:text-xs font-bold text-[#1C1917] tabular-nums focus:border-[#F97316] focus:outline-none"
+                    aria-label="Custom timer minutes"
+                  />
+                  <span className="text-[#6B645C]">min</span>
+                  <button
+                    type="button"
+                    onClick={() => handleStartCustomTimer(Number(customMins), `${customMins}m timer`)}
+                    className="rounded-lg bg-[#1C1917] px-3 py-1.5 font-bold text-white hover:bg-[#332E2A]"
+                  >
+                    Start
+                  </button>
+                </div>
                 <button
-                  key={m}
                   type="button"
-                  onClick={() => handleStartCustomTimer(m, `${m}m · ${recipe.title}`)}
-                  className="rounded-lg border border-[#F97316]/30 bg-white px-2.5 py-1 font-bold text-[#C2410C] hover:bg-[#F97316] hover:text-white transition-colors tabular-nums"
+                  onClick={() => {
+                    unlockTimerAudio();
+                    playTimerChimeOnce();
+                  }}
+                  title="Test timer alarm sound"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#F97316]/30 bg-white px-2.5 py-1.5 font-semibold text-[#C2410C] hover:bg-[#F97316]/10"
                 >
-                  {m}m
-                </button>
-              ))}
-              <div className="flex items-center gap-1.5 ml-auto">
-                <input
-                  type="number"
-                  min={1}
-                  max={180}
-                  value={customMins}
-                  onChange={(e) => setCustomMins(e.target.value)}
-                  className="w-16 rounded-lg border border-[#DED5C8] bg-white px-2 py-1 text-center font-bold text-[#1C1917] tabular-nums focus:border-[#F97316] focus:outline-none"
-                  aria-label="Custom timer minutes"
-                />
-                <span className="text-[#6B645C]">min</span>
-                <button
-                  type="button"
-                  onClick={() => handleStartCustomTimer(Number(customMins), `${customMins}m timer`)}
-                  className="rounded-lg bg-[#1C1917] px-3 py-1 font-bold text-white hover:bg-[#332E2A]"
-                >
-                  Start
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>Test Bell</span>
                 </button>
               </div>
             </div>
@@ -628,7 +669,7 @@ export function RecipePlanModal({
               </div>
             </div>
 
-            <div className="thin-scroll flex-1 overflow-y-auto p-4 sm:p-5">
+            <div className="thin-scroll flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
               <ul className="space-y-1.5">
                 {recipe.ingredients.map((ing, idx) => {
                   const checked = checkedIngredients.has(idx);
@@ -686,7 +727,7 @@ export function RecipePlanModal({
               </span>
             </div>
 
-            <div className="thin-scroll flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+            <div className="thin-scroll flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-3">
               {recipe.summary && !editing && (
                 <p className="text-sm text-[#575049] leading-relaxed px-1">
                   {recipe.summary}
@@ -701,7 +742,7 @@ export function RecipePlanModal({
                       rows={2}
                       value={draftSummary}
                       onChange={(e) => setDraftSummary(e.target.value)}
-                      className="w-full rounded-xl border border-[#D4C7B7] bg-white px-3 py-2 text-xs text-[#1C1917] focus:border-[#D93B22] focus:outline-none"
+                      className="w-full rounded-xl border border-[#D4C7B7] bg-white px-3 py-2 text-base sm:text-xs text-[#1C1917] focus:border-[#D93B22] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -712,7 +753,7 @@ export function RecipePlanModal({
                       rows={10}
                       value={draftStepsText}
                       onChange={(e) => setDraftStepsText(e.target.value)}
-                      className="w-full rounded-2xl border border-[#D4C7B7] bg-white p-3.5 text-xs leading-relaxed text-[#1C1917] focus:border-[#D93B22] focus:outline-none"
+                      className="w-full rounded-2xl border border-[#D4C7B7] bg-white p-3.5 text-base sm:text-xs leading-relaxed text-[#1C1917] focus:border-[#D93B22] focus:outline-none"
                     />
                   </div>
                 </div>

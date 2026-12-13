@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_BOARDS, SEED_RECIPES } from './seedRecipes';
-import { BoardSchema, RecipeSchema, type Board, type Recipe, type SupermarketKey } from './types';
+import {
+  BoardSchema,
+  CustomStoreSchema,
+  RecipeSchema,
+  type Board,
+  type CustomStore,
+  type Recipe,
+  type SupermarketKey,
+} from './types';
 
 export interface PlannerUserState {
   selectedIds: string[];
@@ -9,6 +17,7 @@ export interface PlannerUserState {
   madeItIds: string[];
   checkedKeys: string[];
   currentStore: SupermarketKey;
+  customStores: CustomStore[];
   hidePantry: boolean;
   updatedAt: string;
 }
@@ -19,6 +28,7 @@ export const DEFAULT_USER_STATE: PlannerUserState = {
   madeItIds: [],
   checkedKeys: [],
   currentStore: 'tesco',
+  customStores: [],
   hidePantry: false,
   updatedAt: '2026-11-23T00:00:00.000Z',
 };
@@ -281,14 +291,18 @@ export async function deleteRecipe(id: string): Promise<boolean> {
 
 export async function getUserState(): Promise<PlannerUserState> {
   const pool = await getPgPool();
-  if (pool) {
-    const res = await pool.query("SELECT data FROM p2p_state WHERE id = 'default' LIMIT 1");
-    if (res.rows[0]?.data) {
-      return { ...DEFAULT_USER_STATE, ...res.rows[0].data };
+  const raw: Partial<PlannerUserState> = pool
+    ? ((await pool.query("SELECT data FROM p2p_state WHERE id = 'default' LIMIT 1")).rows[0]?.data || {})
+    : readLocalDb().state || {};
+  const merged = { ...DEFAULT_USER_STATE, ...raw };
+  const validCustomStores: CustomStore[] = [];
+  if (Array.isArray(merged.customStores)) {
+    for (const s of merged.customStores) {
+      const parsed = CustomStoreSchema.safeParse(s);
+      if (parsed.success) validCustomStores.push(parsed.data);
     }
-    return { ...DEFAULT_USER_STATE };
   }
-  return { ...DEFAULT_USER_STATE, ...(readLocalDb().state || {}) };
+  return { ...merged, customStores: validCustomStores };
 }
 
 export async function saveUserState(partial: Partial<PlannerUserState>): Promise<PlannerUserState> {

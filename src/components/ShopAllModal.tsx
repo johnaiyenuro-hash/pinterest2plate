@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -39,8 +39,16 @@ export function ShopAllModal({
   onClose,
   onNotify,
 }: ShopAllModalProps) {
+  const hasSearchLinks = store.hasSearchUrl !== false;
   const [tab, setTab] = useState<'queue' | 'bulk'>(store.supportsBulkPaste ? 'bulk' : 'queue');
   const [cursor, setCursor] = useState(0);
+
+  useEffect(() => {
+    if (open) {
+      setTab(store.supportsBulkPaste ? 'bulk' : 'queue');
+      setCursor(0);
+    }
+  }, [open, store.key, store.supportsBulkPaste]);
 
   const remainingItems = useMemo(
     () => items.filter((i) => !checkedKeys.has(i.key)),
@@ -62,13 +70,17 @@ export function ShopAllModal({
     .join('\n');
 
   const openInSingleReusableTab = (query: string) => {
+    const url = store.getSearchUrl(query);
+    if (!url) return;
     // Reusing one named tab ("p2p_supermarket_tab") prevents spawning 20 separate tabs!
-    window.open(store.getSearchUrl(query), 'p2p_supermarket_tab');
+    window.open(url, 'p2p_supermarket_tab');
   };
 
   const handleOpenAndTickCurrent = () => {
     if (!currentItem) return;
-    openInSingleReusableTab(currentItem.ukSearchQuery);
+    if (hasSearchLinks) {
+      openInSingleReusableTab(currentItem.ukSearchQuery);
+    }
     onToggleChecked(currentItem.key);
     setCursor(0);
   };
@@ -81,7 +93,7 @@ export function ShopAllModal({
       onNotify(
         withQty
           ? `Copied ${remainingItems.length} items with quantities`
-          : `Copied ${remainingItems.length} search terms for ${store.name} Quick Shop`,
+          : `Copied ${remainingItems.length} search terms for ${store.name}`,
       );
     } catch {
       onNotify('Could not access clipboard');
@@ -93,36 +105,41 @@ export function ShopAllModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Shop all items in ${store.name}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#1C1917]/60 p-0 sm:p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-[#E8E1D7] bg-white shadow-2xl"
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[#E8E1D7] bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Mobile grab handle */}
+        <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden bg-[#FCFBF8]">
+          <span className="h-1 w-10 rounded-full bg-[#DED5C8]" />
+        </div>
+
         {/* Header */}
-        <div className="flex items-start justify-between border-b border-[#EFE8DF] bg-[#FCFBF8] px-6 py-5">
-          <div>
+        <div className="flex items-start justify-between border-b border-[#EFE8DF] bg-[#FCFBF8] px-5 sm:px-6 py-4 sm:py-5">
+          <div className="min-w-0 pr-2">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#2D6A4F]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#2D6A4F]">
               <ShoppingCart className="h-3 w-3" />
               Shop at {store.name}
             </div>
-            <h2 className="mt-1.5 font-serif text-xl font-semibold text-[#1C1917]">
-              Add Everything to {store.name}
+            <h2 className="mt-1.5 font-serif text-lg sm:text-xl font-semibold text-[#1C1917] truncate">
+              {hasSearchLinks ? `Add Everything to ${store.name}` : `${store.name} Shopping Mode`}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Shop All modal"
-            className="rounded-xl p-1.5 text-[#8A8177] hover:bg-[#FAF7F2] hover:text-[#1C1917]"
+            className="shrink-0 rounded-xl p-2 text-[#8A8177] hover:bg-[#FAF7F2] hover:text-[#1C1917]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Mode Switcher */}
-        <div className="px-6 pt-5">
+        <div className="px-5 sm:px-6 pt-4">
           <div className="grid grid-cols-2 rounded-2xl border border-[#E8E1D7] bg-[#FAF7F2] p-1">
             <button
               type="button"
@@ -133,7 +150,7 @@ export function ShopAllModal({
                   : 'text-[#6B645C] hover:text-[#1C1917]'
               }`}
             >
-              Go One by One ({remainingItems.length})
+              {hasSearchLinks ? `One by One (${remainingItems.length})` : `Tick Off (${remainingItems.length})`}
             </button>
             <button
               type="button"
@@ -150,10 +167,10 @@ export function ShopAllModal({
         </div>
 
         {/* Body */}
-        <div className="thin-scroll flex-1 overflow-y-auto p-6 space-y-5">
-          {/* Chrome Extension 1-Click Auto-Fill Banner */}
+        <div className="thin-scroll flex-1 overflow-y-auto px-5 sm:px-6 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5">
+          {/* Chrome Extension 1-Click Auto-Fill Banner (Desktop only — Chrome extensions aren't available on mobile browsers) */}
           {remainingItems.length > 0 && ['tesco', 'sainsburys', 'ocado', 'asda'].includes(store.key) && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#2D6A4F]/25 bg-[#F5F8F4] p-3.5 text-xs">
+            <div className="hidden sm:flex items-center justify-between gap-3 rounded-2xl border border-[#2D6A4F]/25 bg-[#F5F8F4] p-3.5 text-xs">
               <div className="min-w-0">
                 <p className="font-bold text-[#1C1917]">
                   {extensionReady
@@ -207,20 +224,22 @@ export function ShopAllModal({
           </div>
 
           {remainingItems.length === 0 ? (
-            <div className="rounded-2xl border border-[#D3E3D9] bg-[#F5F8F4] p-8 text-center space-y-2">
+            <div className="rounded-2xl border border-[#D3E3D9] bg-[#F5F8F4] p-7 text-center space-y-2">
               <CheckCircle2 className="mx-auto h-10 w-10 text-[#2D6A4F]" />
               <h3 className="font-serif text-lg font-semibold text-[#1C1917]">
-                All {items.length} ingredients added!
+                All {items.length} ingredients ticked off!
               </h3>
               <p className="text-xs text-[#575049]">
-                Head to your {store.name} trolley to review and check out.
+                {hasSearchLinks
+                  ? `Head to your ${store.name} trolley to review and check out.`
+                  : `You have everything on your ${store.name} list.`}
               </p>
               {store.bulkShopUrl && (
                 <a
                   href={store.bulkShopUrl}
                   target="p2p_supermarket_tab"
                   rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-[#2D6A4F] px-4 py-2 text-xs font-bold text-white hover:bg-[#23543E]"
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-[#2D6A4F] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#23543E]"
                 >
                   Open {store.name}
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -230,18 +249,26 @@ export function ShopAllModal({
           ) : tab === 'queue' && currentItem ? (
             <div className="space-y-4">
               <p className="text-xs text-[#6B645C] leading-relaxed">
-                Opens each item inside <strong>one single reusable {store.name} tab</strong> so you can click &ldquo;Add to Trolley&rdquo; and tap Next without juggling 20 browser tabs.
+                {hasSearchLinks ? (
+                  <>
+                    Opens each item inside <strong>one single reusable {store.name} tab</strong> so you can add it and tap Next without juggling 20 tabs.
+                  </>
+                ) : (
+                  <>
+                    Walk the aisles at <strong>{store.name}</strong> and tick each ingredient off one by one.
+                  </>
+                )}
               </p>
 
               {/* Current Item Spotlight Card */}
-              <div className="rounded-2xl border-2 border-[#1C1917]/10 bg-[#FCFBF8] p-5 space-y-3">
+              <div className="rounded-2xl border-2 border-[#1C1917]/10 bg-[#FCFBF8] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#8A8177]">
                   <span>{currentItem.aisle}</span>
                   <span className="tabular-nums">{remainingItems.length} left</span>
                 </div>
 
                 <div>
-                  <h3 className="font-serif text-2xl font-semibold text-[#1C1917]">
+                  <h3 className="font-serif text-xl sm:text-2xl font-semibold text-[#1C1917]">
                     {currentItem.name}
                   </h3>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -260,8 +287,10 @@ export function ShopAllModal({
                     onClick={handleOpenAndTickCurrent}
                     className={`flex-1 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold shadow-sm transition-all ${store.pillActiveClass}`}
                   >
-                    <span>Open in {store.name} &amp; Tick Off</span>
-                    <ArrowRight className="h-4 w-4" />
+                    <span>
+                      {hasSearchLinks ? `Open in ${store.shortName} & Tick` : 'Got It — Next Item'}
+                    </span>
+                    <ArrowRight className="h-4 w-4 shrink-0" />
                   </button>
 
                   <button
@@ -287,7 +316,11 @@ export function ShopAllModal({
                       <button
                         key={item.key}
                         type="button"
-                        onClick={() => openInSingleReusableTab(item.ukSearchQuery)}
+                        onClick={() =>
+                          hasSearchLinks
+                            ? openInSingleReusableTab(item.ukSearchQuery)
+                            : onToggleChecked(item.key)
+                        }
                         className="inline-flex items-center gap-1 rounded-full border border-[#E8E1D7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#575049] hover:border-[#D93B22]"
                       >
                         <span>{item.name}</span>
@@ -310,18 +343,19 @@ export function ShopAllModal({
                 <p>
                   {store.supportsBulkPaste
                     ? store.bulkShopNote
-                    : 'UK supermarkets block third-party multi-add cart APIs — switch to Ocado for 1-paste multi-item Quick Shop, or copy this clean list below.'}
+                    : store.bulkShopNote ||
+                      'Copy this clean ingredient list to paste into notes, WhatsApp, or your shop app.'}
                 </p>
               </div>
 
               <textarea
                 readOnly
-                rows={8}
-                value={bulkPlainList}
-                className="w-full rounded-2xl border border-[#DED5C8] bg-[#FCFBF8] p-3.5 font-mono text-xs leading-relaxed text-[#1C1917] focus:outline-none"
+                rows={7}
+                value={hasSearchLinks ? bulkPlainList : bulkWithQuantities}
+                className="w-full rounded-2xl border border-[#DED5C8] bg-[#FCFBF8] p-3.5 font-mono text-base sm:text-xs leading-relaxed text-[#1C1917] focus:outline-none"
               />
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleCopyBulk(false)}
@@ -351,7 +385,7 @@ export function ShopAllModal({
                   <span>
                     {store.supportsBulkPaste
                       ? `Open ${store.name} Quick Shop (Paste & Add All)`
-                      : `Open ${store.name} Groceries`}
+                      : `Open ${store.name}`}
                   </span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>

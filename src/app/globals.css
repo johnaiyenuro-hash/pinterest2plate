@@ -5,6 +5,11 @@
   --font-serif: "Fraunces", ui-serif, Georgia, Cambria, serif;
 }
 
+html,
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

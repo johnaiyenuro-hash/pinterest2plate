@@ -83,7 +83,7 @@ export function RecipeCard({
       }`}
     >
       {/* Photo */}
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F1EAE0]">
+      <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#F1EAE0]">
         {recipe.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -119,7 +119,7 @@ export function RecipeCard({
               e.stopPropagation();
               onToggleSelect(recipe.id);
             }}
-            className={`flex h-8 w-8 items-center justify-center rounded-full border transition-all ${
+            className={`flex h-9 w-9 items-center justify-center rounded-full border transition-all ${
               selected
                 ? 'border-[#D93B22] bg-[#D93B22] text-white shadow-md scale-105'
                 : 'border-white/70 bg-white/85 text-transparent backdrop-blur-md hover:bg-white'
@@ -166,11 +166,11 @@ export function RecipeCard({
         </div>
 
         {/* Footer */}
-        <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#F1EAE0] pt-3">
+        <div className="mt-3.5 sm:mt-4 flex items-center justify-between gap-2 border-t border-[#F1EAE0] pt-3">
           {/* Made It Checkbox */}
           <label
             onClick={(e) => e.stopPropagation()}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold transition-colors ${
+            className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
               madeIt
                 ? 'bg-[#EBF3EC] text-[#2D6A4F]'
                 : 'text-[#6B645C] hover:bg-[#FAF7F2] hover:text-[#1C1917]'
@@ -180,7 +180,7 @@ export function RecipeCard({
               type="checkbox"
               checked={madeIt}
               onChange={() => onToggleMadeIt(recipe.id)}
-              className="h-3.5 w-3.5 rounded border-[#CFC3B4] accent-[#2D6A4F] cursor-pointer"
+              className="h-4 w-4 rounded border-[#CFC3B4] accent-[#2D6A4F] cursor-pointer"
             />
             <span>Made it</span>
           </label>
@@ -195,7 +195,7 @@ export function RecipeCard({
                 e.stopPropagation();
                 onOpenPlan(recipe);
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#FAF7F2] px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] border border-[#E8E1D7] transition-colors hover:border-[#D93B22] hover:bg-[#D93B22] hover:text-white"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#FAF7F2] px-3 py-1.5 text-xs font-semibold text-[#1C1917] border border-[#E8E1D7] transition-colors hover:border-[#D93B22] hover:bg-[#D93B22] hover:text-white"
             >
               <BookOpen className="h-3.5 w-3.5" />
               <span>Recipe</span>
