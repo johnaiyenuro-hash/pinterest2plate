@@ -28,7 +28,7 @@ interface RuntimeStatus {
   geminiConfigured: boolean;
   pinterestOAuthConfigured: boolean;
   pinterestConnected: boolean;
-  storageMode: 'postgres' | 'local-json';
+  storageMode: 'local-only' | 'postgres' | 'local-json';
 }
 
 interface ImportModalProps {

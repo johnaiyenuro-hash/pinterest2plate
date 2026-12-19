@@ -1,21 +1,17 @@
 import { MealPlannerApp } from '@/components/MealPlannerApp';
-import { getAllBoards, getAllRecipes, getStorageMode, getUserState } from '@/lib/storage';
+import { DEFAULT_USER_STATE, getCuratedBoards, getCuratedRecipes } from '@/lib/storage';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const [boards, recipes, userState] = await Promise.all([
-    getAllBoards(),
-    getAllRecipes(),
-    getUserState(),
-  ]);
-  const storageMode = getStorageMode();
+  // Local-Only Device Mode: the server only provides built-in starter recipes.
+  // Every user's imported recipes, edits, shopping list, and custom shops stay strictly on their own device.
   return (
     <MealPlannerApp
-      initialBoards={boards}
-      initialRecipes={recipes}
-      initialUserState={userState}
-      initialStorageMode={storageMode}
+      initialBoards={getCuratedBoards()}
+      initialRecipes={getCuratedRecipes()}
+      initialUserState={{ ...DEFAULT_USER_STATE }}
+      initialStorageMode="local-only"
     />
   );
 }

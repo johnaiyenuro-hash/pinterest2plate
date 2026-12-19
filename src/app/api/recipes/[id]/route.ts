@@ -1,42 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { deleteRecipe, getRecipeById, upsertRecipe } from '@/lib/storage';
 import { RecipeSchema } from '@/lib/types';
 
+// Local-Only Device Mode: edits and deletions stay strictly on the user's own device.
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await context.params;
-    const existing = await getRecipeById(id);
     const body = await req.json();
-    const merged = RecipeSchema.parse({
-      ...(existing || {}),
+    const validated = RecipeSchema.parse({
       ...body,
       id,
     });
-    const saved = await upsertRecipe(merged);
-    return NextResponse.json({ recipe: saved });
+    return NextResponse.json({ recipe: validated, storageMode: 'local-only' });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to update recipe' },
+      { error: err instanceof Error ? err.message : 'Failed to validate recipe update' },
       { status: 400 },
     );
   }
 }
 
-export async function DELETE(
-  _req: NextRequest,
-  context: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id } = await context.params;
-    const deleted = await deleteRecipe(id);
-    return NextResponse.json({ deleted });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to delete recipe' },
-      { status: 500 },
-    );
-  }
+export async function DELETE() {
+  return NextResponse.json({ deleted: true, storageMode: 'local-only' });
 }

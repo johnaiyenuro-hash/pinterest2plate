@@ -11,6 +11,7 @@ import {
   Film,
   FilterX,
   Loader2,
+  Lock,
   Plus,
   Search,
   ShoppingBasket,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { BasketPanel } from './BasketPanel';
+import { DevicePrivacyModal, type LocalBackupPayload } from './DevicePrivacyModal';
 import { ImportModal, type ExtractionProgressItem } from './ImportModal';
 import { KitchenTimerBar, type ActiveTimer } from './KitchenTimerBar';
 import { ExtractingPinCard, RecipeCard } from './RecipeCard';
@@ -41,21 +43,24 @@ interface RuntimeStatus {
   geminiConfigured: boolean;
   pinterestOAuthConfigured: boolean;
   pinterestConnected: boolean;
-  storageMode: 'postgres' | 'local-json';
+  storageMode: 'local-only' | 'postgres' | 'local-json';
 }
 
 interface MealPlannerAppProps {
   initialBoards: Board[];
   initialRecipes: Recipe[];
   initialUserState: PlannerUserState;
-  initialStorageMode: 'postgres' | 'local-json';
+  initialStorageMode: 'local-only' | 'postgres' | 'local-json';
 }
 
 const LS_SELECTED = 'p2p_v2_selected';
+const LS_SERVINGS = 'p2p_v2_servings';
 const LS_PANTRY_CHECKED = 'p2p_v2_pantry_checked';
+const LS_HIDE_PANTRY = 'p2p_v2_hide_pantry';
 const LS_STORE = 'p2p_v2_store';
 const LS_CUSTOM_STORES = 'p2p_v2_custom_stores';
 const LS_LOCAL_RECIPES = 'p2p_v2_imported_recipes';
+const LS_EDITED_CURATED = 'p2p_v2_edited_curated';
 const LS_LOCAL_BOARDS = 'p2p_v2_imported_boards';
 const LS_MADE_IT = 'p2p_v2_made_it';
 
@@ -94,6 +99,8 @@ export function MealPlannerApp({
   const [activeRecipeId, setActiveRecipeId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importInitialUrl, setImportInitialUrl] = useState<string | undefined>(undefined);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [claimTokenFromUrl, setClaimTokenFromUrl] = useState<string | undefined>(undefined);
   const [skippedDrawerOpen, setSkippedDrawerOpen] = useState(false);
   const [mobileBasketOpen, setMobileBasketOpen] = useState(false);
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
@@ -122,82 +129,72 @@ export function MealPlannerApp({
     }, 3400);
   }, []);
 
-  // Hydrate persisted client preferences + migrate any local-only recipes when Postgres connects
+  // Hydrate ALL private state strictly from this device's localStorage (zero shared cloud sync!)
   useEffect(() => {
     try {
-      const isCloud = initialStorageMode === 'postgres';
+      const savedSelected = JSON.parse(localStorage.getItem(LS_SELECTED) || 'null');
+      if (Array.isArray(savedSelected)) setSelectedIds(savedSelected);
 
-      if (!isCloud) {
-        const savedSelected = JSON.parse(localStorage.getItem(LS_SELECTED) || 'null');
-        if (Array.isArray(savedSelected)) setSelectedIds(savedSelected);
+      const savedServings = JSON.parse(localStorage.getItem(LS_SERVINGS) || 'null');
+      if (savedServings && typeof savedServings === 'object') setServingsOverride(savedServings);
 
-        const savedChecked = JSON.parse(localStorage.getItem(LS_PANTRY_CHECKED) || 'null');
-        if (Array.isArray(savedChecked)) setCheckedKeys(new Set(savedChecked));
+      const savedChecked = JSON.parse(localStorage.getItem(LS_PANTRY_CHECKED) || 'null');
+      if (Array.isArray(savedChecked)) setCheckedKeys(new Set(savedChecked));
 
-        const savedMadeIt = JSON.parse(localStorage.getItem(LS_MADE_IT) || 'null');
-        if (Array.isArray(savedMadeIt)) setMadeItIds(new Set(savedMadeIt));
-
-        const savedStore = localStorage.getItem(LS_STORE) as SupermarketKey | null;
-        if (savedStore) setCurrentStore(savedStore);
-
-        const savedCustomStores = JSON.parse(localStorage.getItem(LS_CUSTOM_STORES) || 'null');
-        if (Array.isArray(savedCustomStores)) setCustomStores(savedCustomStores);
+      const savedHidePantry = localStorage.getItem(LS_HIDE_PANTRY);
+      if (savedHidePantry === 'true' || savedHidePantry === 'false') {
+        setHidePantry(savedHidePantry === 'true');
       }
 
+      const savedMadeIt = JSON.parse(localStorage.getItem(LS_MADE_IT) || 'null');
+      if (Array.isArray(savedMadeIt)) setMadeItIds(new Set(savedMadeIt));
+
+      const savedStore = localStorage.getItem(LS_STORE) as SupermarketKey | null;
+      if (savedStore) setCurrentStore(savedStore);
+
+      const savedCustomStores = JSON.parse(localStorage.getItem(LS_CUSTOM_STORES) || 'null');
+      if (Array.isArray(savedCustomStores)) setCustomStores(savedCustomStores);
+
       const cachedLocalRecipes = JSON.parse(localStorage.getItem(LS_LOCAL_RECIPES) || '[]') as Recipe[];
+      const cachedEditedCurated = JSON.parse(localStorage.getItem(LS_EDITED_CURATED) || '[]') as Recipe[];
       const cachedLocalBoards = JSON.parse(localStorage.getItem(LS_LOCAL_BOARDS) || '[]') as Board[];
 
-      if (isCloud) {
-        // Auto-upload any pins imported locally before Postgres was connected so nothing is lost!
-        const serverIds = new Set(initialRecipes.map((r) => r.id));
-        const unuploadedRecipes = cachedLocalRecipes.filter((r) => !serverIds.has(r.id));
-        const serverBoardIds = new Set(initialBoards.map((b) => b.id));
-        const unuploadedBoards = cachedLocalBoards.filter((b) => !serverBoardIds.has(b.id));
-
-        if (unuploadedRecipes.length > 0 || unuploadedBoards.length > 0) {
-          fetch('/api/state', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              syncBoards: unuploadedBoards,
-              syncRecipes: unuploadedRecipes,
-            }),
-          })
-            .then(() => {
-              setRecipes((prev) => {
-                const map = new Map(prev.map((r) => [r.id, r]));
-                for (const r of unuploadedRecipes) map.set(r.id, r);
-                return Array.from(map.values());
-              });
-              setBoards((prev) => {
-                const map = new Map(prev.map((b) => [b.id, b]));
-                for (const b of unuploadedBoards) map.set(b.id, b);
-                return Array.from(map.values());
-              });
-              notify(`Synced ${unuploadedRecipes.length} local recipes to Cloud DB!`);
-            })
-            .catch(() => {});
-        }
-      } else {
-        if (Array.isArray(cachedLocalRecipes) && cachedLocalRecipes.length > 0) {
-          setRecipes((prev) => {
-            const map = new Map(prev.map((r) => [r.id, r]));
+      if (
+        (Array.isArray(cachedLocalRecipes) && cachedLocalRecipes.length > 0) ||
+        (Array.isArray(cachedEditedCurated) && cachedEditedCurated.length > 0)
+      ) {
+        setRecipes((prev) => {
+          const map = new Map<string, Recipe>();
+          // Put user's private imported recipes first so they appear at the top of the catalog
+          if (Array.isArray(cachedLocalRecipes)) {
             for (const r of cachedLocalRecipes) {
-              if (!map.has(r.id)) map.set(r.id, r);
+              if (r && r.id) map.set(r.id, r);
             }
-            return Array.from(map.values());
-          });
-        }
+          }
+          for (const r of prev) {
+            if (!map.has(r.id)) map.set(r.id, r);
+          }
+          // Apply any local edits made to starter recipes
+          if (Array.isArray(cachedEditedCurated)) {
+            for (const r of cachedEditedCurated) {
+              if (r && r.id) map.set(r.id, r);
+            }
+          }
+          return Array.from(map.values());
+        });
+      }
 
-        if (Array.isArray(cachedLocalBoards) && cachedLocalBoards.length > 0) {
-          setBoards((prev) => {
-            const map = new Map(prev.map((b) => [b.id, b]));
-            for (const b of cachedLocalBoards) {
-              if (!map.has(b.id)) map.set(b.id, b);
-            }
-            return Array.from(map.values());
-          });
-        }
+      if (Array.isArray(cachedLocalBoards) && cachedLocalBoards.length > 0) {
+        setBoards((prev) => {
+          const map = new Map<string, Board>();
+          for (const b of cachedLocalBoards) {
+            if (b && b.id) map.set(b.id, b);
+          }
+          for (const b of prev) {
+            if (!map.has(b.id)) map.set(b.id, b);
+          }
+          return Array.from(map.values());
+        });
       }
     } catch {
       // ignore storage errors
@@ -210,11 +207,16 @@ export function MealPlannerApp({
       .then((d: RuntimeStatus) => setRuntimeStatus(d))
       .catch(() => {});
 
-    // Handle Bookmarklet (?import=... or ?importBatch=...) and Pinterest OAuth (?pinterest=connected)
+    // Handle private one-time claim link (?claim=...), Bookmarklet (?import=...), and Pinterest OAuth
     const params = new URLSearchParams(window.location.search);
+    const claimParam = params.get('claim');
     const importBatchParam = params.get('importBatch');
     const importUrlParam = params.get('import');
-    if (importBatchParam) {
+    if (claimParam) {
+      setClaimTokenFromUrl(claimParam);
+      setPrivacyOpen(true);
+      window.history.replaceState({}, '', '/');
+    } else if (importBatchParam) {
       setImportInitialUrl(importBatchParam);
       setImportOpen(true);
       notify('Loaded scrolled pins from your Pinterest board — click Add New Pins!');
@@ -235,12 +237,35 @@ export function MealPlannerApp({
       notify(`Pinterest auth notice: ${params.get('reason') || 'cancelled'}`);
       window.history.replaceState({}, '', '/');
     }
-  }, [initialBoards, initialRecipes, initialStorageMode, notify]);
+  }, [notify]);
 
-  const persistLocalCache = useCallback((nextRecipes: Recipe[], nextBoards: Board[]) => {
+  const persistLocalRecipes = useCallback((nextRecipes: Recipe[], editedCuratedId?: string) => {
     try {
       const importedOnly = nextRecipes.filter((r) => r.sourceType !== 'curated');
-      localStorage.setItem(LS_LOCAL_RECIPES, JSON.stringify(importedOnly.slice(0, 150)));
+      localStorage.setItem(LS_LOCAL_RECIPES, JSON.stringify(importedOnly));
+      if (editedCuratedId) {
+        const prevEdited = JSON.parse(localStorage.getItem(LS_EDITED_CURATED) || '[]') as Recipe[];
+        const target = nextRecipes.find((r) => r.id === editedCuratedId);
+        if (target && target.sourceType === 'curated') {
+          const nextEdited = [target, ...prevEdited.filter((r) => r.id !== target.id)];
+          localStorage.setItem(LS_EDITED_CURATED, JSON.stringify(nextEdited));
+        }
+      }
+    } catch {
+      // If storage is nearly full, retry without rawCaption fields
+      try {
+        const slim = nextRecipes
+          .filter((r) => r.sourceType !== 'curated')
+          .map((r) => ({ ...r, rawCaption: undefined }));
+        localStorage.setItem(LS_LOCAL_RECIPES, JSON.stringify(slim));
+      } catch {
+        // ignore quota errors
+      }
+    }
+  }, []);
+
+  const persistLocalBoards = useCallback((nextBoards: Board[]) => {
+    try {
       const customBoards = nextBoards.filter((b) => b.source !== 'curated');
       localStorage.setItem(LS_LOCAL_BOARDS, JSON.stringify(customBoards));
     } catch {
@@ -249,15 +274,15 @@ export function MealPlannerApp({
   }, []);
 
   const mergeRecipeIntoState = useCallback(
-    (incoming: Recipe) => {
+    (incoming: Recipe, isCuratedEdit = false) => {
       setRecipes((prev) => {
         const idx = prev.findIndex((r) => r.id === incoming.id);
         const next = idx >= 0 ? prev.map((r, i) => (i === idx ? incoming : r)) : [incoming, ...prev];
-        persistLocalCache(next, boards);
+        persistLocalRecipes(next, isCuratedEdit ? incoming.id : undefined);
         return next;
       });
     },
-    [boards, persistLocalCache],
+    [persistLocalRecipes],
   );
 
   const toggleSelectRecipe = useCallback((id: string) => {
@@ -400,7 +425,7 @@ export function MealPlannerApp({
       setBoards((prev) => {
         const idx = prev.findIndex((b) => b.id === board.id);
         const next = idx >= 0 ? prev.map((b, i) => (i === idx ? board : b)) : [board, ...prev];
-        persistLocalCache(recipes, next);
+        persistLocalBoards(next);
         return next;
       });
 
@@ -512,7 +537,7 @@ export function MealPlannerApp({
         }
       }
     },
-    [mergeRecipeIntoState, notify, persistLocalCache, recipes],
+    [mergeRecipeIntoState, notify, persistLocalBoards],
   );
 
   const handleStartSingleLinkImport = useCallback(
@@ -618,26 +643,131 @@ export function MealPlannerApp({
     return () => window.removeEventListener('message', onMessage);
   }, [notify, recipes, runBatchExtraction]);
 
-  // Debounced cross-device state sync to /api/state (syncs meals, Made It, pantry & store across laptop & phone!)
+  // Persist servingsOverride & hidePantry strictly in this device's localStorage (no cloud sync!)
   useEffect(() => {
     if (!stateHydratedRef.current) return;
-    const timer = setTimeout(() => {
-      fetch('/api/state', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          selectedIds,
-          servingsOverride,
-          madeItIds: Array.from(madeItIds),
-          checkedKeys: Array.from(checkedKeys),
-          currentStore,
-          customStores,
-          hidePantry,
-        }),
-      }).catch(() => {});
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [selectedIds, servingsOverride, madeItIds, checkedKeys, currentStore, customStores, hidePantry]);
+    try {
+      localStorage.setItem(LS_SERVINGS, JSON.stringify(servingsOverride));
+      localStorage.setItem(LS_HIDE_PANTRY, String(hidePantry));
+    } catch {
+      // ignore storage errors
+    }
+  }, [servingsOverride, hidePantry]);
+
+  const handleImportPrivateData = useCallback(
+    (incoming: {
+      boards: Board[];
+      recipes: Recipe[];
+      state?: Partial<PlannerUserState> | null;
+    }) => {
+      let addedBoards = 0;
+      let addedRecipes = 0;
+
+      if (incoming.boards.length > 0) {
+        setBoards((prev) => {
+          const map = new Map(prev.map((b) => [b.id, b]));
+          for (const b of incoming.boards) {
+            if (!b || !b.id) continue;
+            if (!map.has(b.id)) addedBoards++;
+            map.set(b.id, b);
+          }
+          const next = Array.from(map.values());
+          persistLocalBoards(next);
+          return next;
+        });
+      }
+
+      if (incoming.recipes.length > 0) {
+        setRecipes((prev) => {
+          const map = new Map<string, Recipe>();
+          for (const r of incoming.recipes) {
+            if (!r || !r.id) continue;
+            map.set(r.id, r);
+          }
+          for (const r of prev) {
+            if (!map.has(r.id)) map.set(r.id, r);
+          }
+          addedRecipes = incoming.recipes.filter((r) => r && r.id).length;
+          const next = Array.from(map.values());
+          persistLocalRecipes(next);
+          return next;
+        });
+      }
+
+      if (incoming.state) {
+        const s = incoming.state;
+        if (Array.isArray(s.selectedIds)) {
+          setSelectedIds(s.selectedIds);
+          localStorage.setItem(LS_SELECTED, JSON.stringify(s.selectedIds));
+        }
+        if (s.servingsOverride && typeof s.servingsOverride === 'object') {
+          setServingsOverride(s.servingsOverride);
+          localStorage.setItem(LS_SERVINGS, JSON.stringify(s.servingsOverride));
+        }
+        if (Array.isArray(s.madeItIds)) {
+          setMadeItIds(new Set(s.madeItIds));
+          localStorage.setItem(LS_MADE_IT, JSON.stringify(s.madeItIds));
+        }
+        if (Array.isArray(s.checkedKeys)) {
+          setCheckedKeys(new Set(s.checkedKeys));
+          localStorage.setItem(LS_PANTRY_CHECKED, JSON.stringify(s.checkedKeys));
+        }
+        if (typeof s.currentStore === 'string' && s.currentStore) {
+          setCurrentStore(s.currentStore);
+          localStorage.setItem(LS_STORE, s.currentStore);
+        }
+        if (Array.isArray(s.customStores)) {
+          setCustomStores(s.customStores);
+          localStorage.setItem(LS_CUSTOM_STORES, JSON.stringify(s.customStores));
+        }
+        if (typeof s.hidePantry === 'boolean') {
+          setHidePantry(s.hidePantry);
+          localStorage.setItem(LS_HIDE_PANTRY, String(s.hidePantry));
+        }
+      }
+
+      return { addedRecipes, addedBoards };
+    },
+    [persistLocalBoards, persistLocalRecipes],
+  );
+
+  const handleBuildLocalBackup = useCallback((): LocalBackupPayload => {
+    const customBoards = boards.filter((b) => b.source !== 'curated');
+    let editedCurated: Recipe[] = [];
+    try {
+      editedCurated = JSON.parse(localStorage.getItem(LS_EDITED_CURATED) || '[]') as Recipe[];
+    } catch {
+      editedCurated = [];
+    }
+    const editedIds = new Set(editedCurated.map((r) => r.id));
+    const privateRecipes = recipes.filter((r) => r.sourceType !== 'curated' || editedIds.has(r.id));
+
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      boards: customBoards,
+      recipes: privateRecipes,
+      state: {
+        selectedIds,
+        servingsOverride,
+        madeItIds: Array.from(madeItIds),
+        checkedKeys: Array.from(checkedKeys),
+        currentStore,
+        customStores,
+        hidePantry,
+      },
+    };
+  }, [
+    boards,
+    recipes,
+    selectedIds,
+    servingsOverride,
+    madeItIds,
+    checkedKeys,
+    currentStore,
+    customStores,
+    hidePantry,
+  ]);
 
   const handleForceExtractSkipped = useCallback(
     async (skippedRecipe: Recipe) => {
@@ -673,14 +803,9 @@ export function MealPlannerApp({
 
   const handleSaveRecipeEdits = useCallback(
     async (updated: Recipe) => {
-      const res = await fetch(`/api/recipes/${encodeURIComponent(updated.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updated),
-      });
-      const data = await res.json();
-      mergeRecipeIntoState(res.ok && data.recipe ? data.recipe : updated);
-      notify('Saved recipe changes');
+      // Local-Only Device Mode: save recipe edits strictly on this device (never sent to a shared DB).
+      mergeRecipeIntoState(updated, updated.sourceType === 'curated');
+      notify('Saved recipe changes on this device');
     },
     [mergeRecipeIntoState, notify],
   );
@@ -939,15 +1064,15 @@ export function MealPlannerApp({
 
           {/* Right Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {runtimeStatus.storageMode === 'postgres' && (
-              <span
-                title="Synced across your phone and laptop"
-                className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-[#2D6A4F]/25 bg-[#F5F8F4] px-2.5 py-1 text-[11px] font-semibold text-[#2D6A4F]"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-[#2D6A4F]" />
-                Synced
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={() => setPrivacyOpen(true)}
+              title="Private on this device — tap for backup or recipe transfer"
+              className="inline-flex items-center gap-1.5 rounded-xl sm:rounded-full border border-[#2D6A4F]/25 bg-[#F5F8F4] px-2.5 py-2 sm:py-1 text-[11px] font-semibold text-[#2D6A4F] hover:bg-[#EBF3EC] transition-colors"
+            >
+              <Lock className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
+              <span className="hidden sm:inline">Private to device</span>
+            </button>
             {extracting && (
               <button
                 type="button"
@@ -1488,6 +1613,18 @@ export function MealPlannerApp({
         onClose={() => setImportOpen(false)}
         onCancelImport={handleCancelImport}
         onStartSingleLinkImport={handleStartSingleLinkImport}
+      />
+
+      {/* Private Device Storage, Transfer & Backup Modal */}
+      <DevicePrivacyModal
+        open={privacyOpen}
+        initialClaimToken={claimTokenFromUrl}
+        localRecipeCount={recipes.filter((r) => r.sourceType !== 'curated').length}
+        customShopCount={customStores.length}
+        onImportPrivateData={handleImportPrivateData}
+        onBuildBackup={handleBuildLocalBackup}
+        onClose={() => setPrivacyOpen(false)}
+        onNotify={notify}
       />
 
       {/* Floating Active Kitchen Timers */}

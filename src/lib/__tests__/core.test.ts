@@ -4,6 +4,7 @@ import { FOOD_TABS } from '../foodTags';
 import { decryptToken, encryptToken } from '../pinterestOAuth';
 import { mapPinterestV5Pin, parseImportTarget } from '../pinterestResolver';
 import { SEED_RECIPES } from '../seedRecipes';
+import { derivePrivateClaimToken, isValidPrivateClaimToken } from '../storage';
 import { buildCustomSearchUrl, buildCustomStoreConfig, normalizeStoreUrlInput, resolveStore } from '../stores';
 
 describe('consolidateBasket', () => {
@@ -146,5 +147,26 @@ describe('custom stores', () => {
     ]);
     expect(resolved.name).toBe('Local Market');
     expect(resolveStore('missing_id', []).key).toBe('tesco');
+  });
+});
+
+describe('private local-only claim token', () => {
+  it('derives deterministic 24-char hex tokens and validates securely', () => {
+    const prev = process.env.LOCAL_MIGRATION_TOKEN;
+    const prevSession = process.env.SESSION_SECRET;
+    try {
+      process.env.LOCAL_MIGRATION_TOKEN = '';
+      process.env.SESSION_SECRET = 'test-secret-value-123456';
+      const token = derivePrivateClaimToken('test-secret-value-123456');
+      expect(token).toMatch(/^[a-f0-9]{24}$/);
+      expect(isValidPrivateClaimToken(token)).toBe(true);
+      expect(isValidPrivateClaimToken('000000000000000000000000')).toBe(false);
+      expect(isValidPrivateClaimToken('')).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.LOCAL_MIGRATION_TOKEN;
+      else process.env.LOCAL_MIGRATION_TOKEN = prev;
+      if (prevSession === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = prevSession;
+    }
   });
 });

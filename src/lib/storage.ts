@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_BOARDS, SEED_RECIPES } from './seedRecipes';
@@ -329,6 +330,153 @@ export async function saveUserState(partial: Partial<PlannerUserState>): Promise
   return merged;
 }
 
-export function getStorageMode(): 'postgres' | 'local-json' {
-  return getDatabaseUrl() ? 'postgres' : 'local-json';
+export function getStorageMode(): 'local-only' {
+  return 'local-only';
+}
+
+export function getCuratedBoards(): Board[] {
+  return DEFAULT_BOARDS.map((b) => ({ ...b }));
+}
+
+export function getCuratedRecipes(): Recipe[] {
+  return SEED_RECIPES.map((r) => ({ ...r }));
+}
+
+export function derivePrivateClaimToken(secret: string): string {
+  return crypto
+    .createHmac('sha256', secret)
+    .update('p2p-private-local-claim-v1')
+    .digest('hex')
+    .slice(0, 24);
+}
+
+export function getValidPrivateClaimTokens(): string[] {
+  const tokens = new Set<string>();
+  const explicit = (process.env.LOCAL_MIGRATION_TOKEN || '').trim();
+  if (explicit.length >= 12) {
+    tokens.add(explicit);
+  }
+  const secretCandidates = [
+    process.env.SESSION_SECRET,
+    process.env.GEMINI_API_KEY,
+    getDatabaseUrl(),
+  ].filter((v): v is string => Boolean(v && v.trim().length >= 8));
+
+  for (const secret of secretCandidates) {
+    tokens.add(derivePrivateClaimToken(secret.trim()));
+  }
+  return Array.from(tokens);
+}
+
+export function isValidPrivateClaimToken(candidate: string): boolean {
+  const trimmed = candidate.trim();
+  if (!trimmed) return false;
+  const validTokens = getValidPrivateClaimTokens();
+  const candBuf = Buffer.from(trimmed, 'utf8');
+  for (const valid of validTokens) {
+    const validBuf = Buffer.from(valid, 'utf8');
+    if (candBuf.length === validBuf.length && crypto.timingSafeEqual(candBuf, validBuf)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface CloudMigrationExport {
+  boards: Board[];
+  recipes: Recipe[];
+  state: PlannerUserState | null;
+  source: 'postgres' | 'local-json' | 'empty';
+}
+
+/**
+ * Private one-time read of legacy shared DB records so the owner can move existing
+ * imported Pinterest recipes onto their own device before wiping the cloud copy.
+ */
+export async function exportLegacyCloudData(): Promise<CloudMigrationExport> {
+  const pool = await getPgPool();
+  if (pool) {
+    const [boardsRes, recipesRes, stateRes] = await Promise.all([
+      pool.query('SELECT data FROM p2p_boards ORDER BY updated_at DESC'),
+      pool.query('SELECT data FROM p2p_recipes ORDER BY updated_at DESC'),
+      pool.query("SELECT data FROM p2p_state WHERE id = 'default' LIMIT 1"),
+    ]);
+
+    const boards: Board[] = [];
+    for (const row of boardsRes.rows) {
+      const parsed = BoardSchema.safeParse(row.data);
+      if (parsed.success && parsed.data.source !== 'curated') {
+        boards.push(parsed.data);
+      }
+    }
+
+    const recipes: Recipe[] = [];
+    for (const row of recipesRes.rows) {
+      const parsed = RecipeSchema.safeParse(row.data);
+      if (parsed.success && parsed.data.sourceType !== 'curated') {
+        recipes.push(parsed.data);
+      }
+    }
+
+    let state: PlannerUserState | null = null;
+    if (stateRes.rows[0]?.data) {
+      const raw = stateRes.rows[0].data as Partial<PlannerUserState>;
+      const validCustomStores: CustomStore[] = [];
+      if (Array.isArray(raw.customStores)) {
+        for (const s of raw.customStores) {
+          const parsed = CustomStoreSchema.safeParse(s);
+          if (parsed.success) validCustomStores.push(parsed.data);
+        }
+      }
+      state = { ...DEFAULT_USER_STATE, ...raw, customStores: validCustomStores };
+    }
+
+    return {
+      boards,
+      recipes,
+      state,
+      source: boards.length > 0 || recipes.length > 0 || state ? 'postgres' : 'empty',
+    };
+  }
+
+  const localDb = readLocalDb();
+  const boards = localDb.boards.filter((b) => b.source !== 'curated');
+  const recipes = localDb.recipes.filter((r) => r.sourceType !== 'curated');
+  const state = localDb.state || null;
+  return {
+    boards,
+    recipes,
+    state,
+    source: boards.length > 0 || recipes.length > 0 || state ? 'local-json' : 'empty',
+  };
+}
+
+/**
+ * Permanently erases all non-curated boards, non-curated recipes, and shared user state
+ * from the legacy cloud/local database so zero personal data remains on the server.
+ */
+export async function wipeLegacyCloudData(): Promise<{ deletedBoards: number; deletedRecipes: number; clearedState: boolean }> {
+  const pool = await getPgPool();
+  if (pool) {
+    const [bRes, rRes, sRes] = await Promise.all([
+      pool.query("DELETE FROM p2p_boards WHERE (data->>'source') IS DISTINCT FROM 'curated'"),
+      pool.query("DELETE FROM p2p_recipes WHERE (data->>'sourceType') IS DISTINCT FROM 'curated'"),
+      pool.query("DELETE FROM p2p_state WHERE id = 'default'"),
+    ]);
+    return {
+      deletedBoards: bRes.rowCount ?? 0,
+      deletedRecipes: rRes.rowCount ?? 0,
+      clearedState: (sRes.rowCount ?? 0) > 0,
+    };
+  }
+
+  const localDb = readLocalDb();
+  const deletedBoards = localDb.boards.filter((b) => b.source !== 'curated').length;
+  const deletedRecipes = localDb.recipes.filter((r) => r.sourceType !== 'curated').length;
+  const hadState = Boolean(localDb.state);
+  writeLocalDb({
+    boards: getCuratedBoards(),
+    recipes: getCuratedRecipes(),
+  });
+  return { deletedBoards, deletedRecipes, clearedState: hadState };
 }

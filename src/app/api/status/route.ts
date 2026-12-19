@@ -2,7 +2,6 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { decryptToken, isPinterestOAuthConfigured, PINTEREST_COOKIE_NAME } from '@/lib/pinterestOAuth';
 import { isGeminiConfigured } from '@/lib/recipeExtractor';
-import { getStorageMode } from '@/lib/storage';
 
 export async function GET() {
   const cookieStore = await cookies();
@@ -13,6 +12,6 @@ export async function GET() {
     geminiConfigured: isGeminiConfigured(),
     pinterestOAuthConfigured: isPinterestOAuthConfigured(),
     pinterestConnected,
-    storageMode: getStorageMode(),
+    storageMode: 'local-only',
   });
 }

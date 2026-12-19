@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecipeFromPin, isGeminiConfigured } from '@/lib/recipeExtractor';
-import { upsertRecipe } from '@/lib/storage';
 import type { RawPin } from '@/lib/types';
 
 export const maxDuration = 60;
@@ -33,8 +32,8 @@ export async function POST(req: NextRequest) {
       skipEnrich: Boolean(body.skipEnrich),
     });
 
-    const saved = await upsertRecipe(recipe);
-    return NextResponse.json({ recipe: saved });
+    // Local-Only Device Mode: return extracted recipe directly to caller without writing to a shared DB.
+    return NextResponse.json({ recipe });
   } catch (err) {
     console.error('[api/pins/extract] Extraction error:', err);
     return NextResponse.json(

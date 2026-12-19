@@ -2,7 +2,6 @@ import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import { decryptToken, fetchPinterestBoardPinsV5, PINTEREST_COOKIE_NAME } from '@/lib/pinterestOAuth';
 import { discoverPublicBoardPins, parseImportTarget, resolveShortUrl } from '@/lib/pinterestResolver';
-import { getAllRecipes, upsertBoard } from '@/lib/storage';
 import type { Board, RawPin, Recipe } from '@/lib/types';
 
 export const maxDuration = 30;
@@ -178,12 +177,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    await upsertBoard(board);
-
-    const existingRecipes = await getAllRecipes();
-    const existingById = new Map<string, Recipe>(existingRecipes.map((r) => [r.id, r]));
+    // Local-Only Device Mode: never save boards to or read recipes from a shared database.
+    // Deduplication uses only excludeIds sent by this user's own browser.
     const clientExcluded = new Set(body.excludeIds || []);
-
     const cachedRecipes: Recipe[] = [];
     const unimportedPool: RawPin[] = [];
 
@@ -192,14 +188,9 @@ export async function POST(req: NextRequest) {
         pin.pinId.startsWith('pin_') || pin.pinId.startsWith('url_') || pin.pinId.startsWith('vid_')
           ? pin.pinId
           : `pin_${pin.pinId}`;
-      const existing = existingById.get(canonicalId);
-      const alreadyKnown =
-        clientExcluded.has(canonicalId) ||
-        (existing && (existing.status === 'ready' || existing.status === 'skipped_non_recipe'));
+      const alreadyKnown = clientExcluded.has(canonicalId);
 
-      if (alreadyKnown && !body.forceRefresh) {
-        if (existing) cachedRecipes.push(existing);
-      } else {
+      if (!alreadyKnown || body.forceRefresh) {
         unimportedPool.push(pin);
       }
     }
